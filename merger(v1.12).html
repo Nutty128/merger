@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3x3 Merge Game</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #2c3e50;
+            color: #ecf0f1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            user-select: none;
+        }
+        h1 { margin-bottom: 5px; }
+        #score-board { font-size: 24px; margin-bottom: 20px; display: flex; gap: 20px; }
+        
+        .game-layout {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+
+        #grid {
+            display: grid;
+            grid-template-columns: repeat(3, 100px);
+            grid-template-rows: repeat(3, 100px);
+            gap: 10px;
+            background-color: #34495e;
+            padding: 10px;
+            border-radius: 10px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+        }
+        .cell {
+            background-color: #1a252f;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: grab;
+            user-select: none;
+            transition: transform 0.1s, border 0.1s;
+            border: 3px dashed transparent;
+            position: relative;
+        }
+        .cell:active { cursor: grabbing; }
+        .cell.drag-over {
+            border-color: #3b82f6;
+            background-color: rgba(59, 130, 246, 0.2);
+        }
+        .emoji { font-size: 32px; margin-bottom: 2px; pointer-events: none; }
+        .item-text { pointer-events: none; font-size: 12px; text-align: center; }
+        
+        .side-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            width: 160px;
+        }
+
+        button {
+            padding: 12px 20px;
+            font-size: 14px;
+            font-weight: bold;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.2s, opacity 0.2s;
+            background-color: #27ae60;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+        }
+        button:hover:not(:disabled) { background-color: #2ecc71; }
+        button:disabled {
+            background-color: #7f8c8d;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+        .btn-subtext { font-size: 11px; font-weight: normal; opacity: 0.9; }
+
+        #sell-zone {
+            height: 100px;
+            background-color: #c0392b;
+            border: 3px dashed #e74c3c;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 14px;
+            text-align: center;
+            padding: 10px;
+            box-sizing: border-box;
+            transition: background 0.2s;
+        }
+        #sell-zone.drag-over {
+            background-color: #e74c3c;
+            transform: scale(1.02);
+        }
+        .sell-subtext {
+            font-size: 11px;
+            font-weight: normal;
+            opacity: 0.8;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Merge Mania</h1>
+    <div id="score-board">
+        <div>Score: <span id="score">0</span></div>
+        <div>🪙 Coins: <span id="coins">10</span></div>
+    </div>
+    
+    <div class="game-layout">
+        <!-- 3x3 Main Grid -->
+        <div id="grid"></div>
+
+        <!-- Sidebar Actions -->
+        <div class="side-controls">
+            <!-- Paid Spawning Button -->
+            <button id="buy-btn" onclick="buyDirt()">
+                <span>Buy Dirt</span>
+                <span class="btn-subtext">Costs 🪙5</span>
+            </button>
+            
+            <!-- Drag items here to sell them -->
+            <div id="sell-zone">
+                <div>💰 SELL ZONE</div>
+                <div class="sell-subtext">Drag items here</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const GRID_SIZE = 3;
+        const DIRT_COST = 5; 
+        let score = 0;
+        let coins = 10;
+        let draggedIndex = null;
+
+        // Item tiers layout (Smooth stone is now achieved by merging stones)
+        const TIERS = {
+            0: { name: "", emoji: "", color: "#1a252f", value: 0 },
+            1: { name: "Dirt", emoji: "🟫", color: "#8b5a2b", value: 3 },
+            2: { name: "Mud", emoji: "🪵", color: "#5c4033", value: 8 },
+            3: { name: "Clay", emoji: "🧱", color: "#cd5c5c", value: 45 }, 
+            4: { name: "Stone", emoji: "🪨", color: "#7f8c8d", value: 75 },
+            5: { name: "Smooth Stone", emoji: "🥌", color: "#bdc3c7", value: 160 }, 
+            6: { name: "Iron", emoji: "🪙", color: "#95a5a6", value: 320 },
+            7: { name: "Gold", emoji: "👑", color: "#f1c40f", value: 750 }
+        };
+        const MAX_TIER = 7;
+
+        let board = Array(GRID_SIZE * GRID_SIZE).fill(0);
+
+        function renderBoard() {
+            const gridContainer = document.getElementById('grid');
+            gridContainer.innerHTML = '';
+
+            board.forEach((tier, index) => {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.dataset.index = index;
+                
+                cell.style.backgroundColor = TIERS[tier].color;
+                if (tier > 0) {
+                    cell.style.color = (tier === 7 || tier === 5) ? '#000' : '#fff';
+                    cell.draggable = true;
+                    cell.innerHTML = `
+                        <span class="emoji">${TIERS[tier].emoji}</span>
+                        <span class="item-text">${TIERS[tier].name}</span>
+                    `;
+
+                    cell.addEventListener('dragstart', (e) => {
+                        draggedIndex = index;
+                        e.dataTransfer.setData('text/plain', index);
+                    });
+                }
+
+                cell.addEventListener('dragover', (e) => e.preventDefault());
+                cell.addEventListener('dragenter', () => { if (draggedIndex !== index) cell.classList.add('drag-over'); });
+                cell.addEventListener('dragleave', () => cell.classList.remove('drag-over'));
+                cell.addEventListener('drop', (e) => {
+                    cell.classList.remove('drag-over');
+                    const fromIndex = parseInt(e.dataTransfer.getData('text/plain'));
+                    handleDrop(fromIndex, index);
+                });
+
+                gridContainer.appendChild(cell);
+            });
+            
+            document.getElementById('score').innerText = score;
+            document.getElementById('coins').innerText = coins;
+            document.getElementById('buy-btn').disabled = (coins < DIRT_COST);
+        }
+
+        function handleDrop(fromIdx, toIdx) {
+            if (fromIdx === toIdx || isNaN(fromIdx)) return;
+            
+            const item1 = board[fromIdx];
+            const item2 = board[toIdx];
+
+            if (item2 === 0) {
+                board[toIdx] = item1;
+                board[fromIdx] = 0;
+            } 
+            else if (item1 === item2 && item1 < MAX_TIER) {
+                board[fromIdx] = 0; 
+                board[toIdx] = item1 + 1; 
+                score += board[toIdx] * 10;
+            }
+            renderBoard();
+        }
+
+        function buyDirt() {
+            if (coins >= DIRT_COST) {
+                const emptyIndices = board.map((val, idx) => val === 0 ? idx : null).filter(val => val !== null);
+                
+                if (emptyIndices.length > 0) {
+                    coins -= DIRT_COST;
+                    const randomIdx = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
+                    board[randomIdx] = 1; 
+                    renderBoard();
+                } else {
+                    alert("Grid is full! Sell items to make space.");
+                }
+            }
+        }
+
+        // Sell Zone Drop Config
+        const sellZone = document.getElementById('sell-zone');
+        sellZone.addEventListener('dragover', (e) => e.preventDefault());
+        sellZone.addEventListener('dragenter', () => sellZone.classList.add('drag-over'));
+        sellZone.addEventListener('dragleave', () => sellZone.classList.remove('drag-over'));
+        sellZone.addEventListener('drop', (e) => {
+            sellZone.classList.remove('drag-over');
+            const fromIdx = parseInt(e.dataTransfer.getData('text/plain'));
+            
+            if (!isNaN(fromIdx) && board[fromIdx] > 0) {
+                const tier = board[fromIdx];
+                coins += TIERS[tier].value;
+                board[fromIdx] = 0;
+                renderBoard();
+            }
+        });
+
+        // Initialize board with two pieces of free dirt at start
+        board[0] = 1;
+        board[1] = 1;
+        renderBoard();
+    </script>
+</body>
+</html>
